@@ -1,0 +1,702 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>DEAD TAP</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Creepster&family=Special+Elite&display=swap');
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  :root {
+    --blood: #8b0000;
+    --blood-bright: #cc0000;
+    --dark: #0a0a0f;
+    --text: #c8b89a;
+  }
+
+  body {
+    background: var(--dark);
+    font-family: 'Special Elite', cursive;
+    color: var(--text);
+    overflow: hidden;
+    height: 100vh; width: 100vw;
+    touch-action: none;
+    user-select: none;
+    cursor: crosshair;
+  }
+
+  #bg {
+    position: fixed; inset: 0;
+    background:
+      radial-gradient(ellipse at 50% 100%, #1a0a0a 0%, transparent 60%),
+      radial-gradient(ellipse at 20% 80%, #0d1a0d 0%, transparent 40%),
+      linear-gradient(to bottom, #0a0a0f 0%, #0f0a0a 60%, #1a0505 100%);
+    z-index: 0;
+  }
+
+  #fog {
+    position: fixed; inset: 0;
+    opacity: 0.3; z-index: 1; pointer-events: none;
+    animation: fogDrift 8s ease-in-out infinite alternate;
+    background: radial-gradient(ellipse at 50% 80%, rgba(20,40,20,0.4) 0%, transparent 70%);
+  }
+  @keyframes fogDrift {
+    from { transform: translateX(-8px); }
+    to   { transform: translateX(8px); }
+  }
+
+  /* UI */
+  #ui {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 14px 24px;
+    background: linear-gradient(to bottom, rgba(0,0,0,0.85), transparent);
+  }
+  .ui-label { font-family:'Creepster',cursive; font-size:13px; color:#555; letter-spacing:3px; }
+  #score {
+    font-family:'Creepster',cursive; font-size:46px;
+    color:var(--blood-bright); text-shadow:0 0 20px var(--blood);
+    line-height:1; transition:transform 0.1s;
+  }
+  #score.bump { transform:scale(1.35); }
+  #combo {
+    font-family:'Creepster',cursive; font-size:20px;
+    color:#ff6600; text-shadow:0 0 10px #ff4400;
+    opacity:0; transition:opacity 0.3s; min-width:110px; text-align:center;
+  }
+  #combo.show { opacity:1; }
+  #timer-num {
+    font-family:'Creepster',cursive; font-size:46px;
+    color:#888; text-shadow:0 0 10px #333; line-height:1;
+  }
+  #timer-num.danger { color:#cc0000; text-shadow:0 0 15px #cc0000; }
+
+  /* プレイヤーHP */
+  #player-hp-wrap {
+    position:fixed; top:88px; left:50%; transform:translateX(-50%);
+    z-index:100; display:flex; align-items:center; gap:8px;
+  }
+  #hp-label { font-family:'Creepster',cursive; font-size:13px; color:#ff4444; letter-spacing:2px; }
+  #hp-bg { width:160px; height:10px; background:#2a0000; border-radius:5px; overflow:hidden; border:1px solid #440000; }
+  #hp-bar {
+    height:100%; width:100%;
+    background:linear-gradient(to right,#cc0000,#ff4444);
+    border-radius:5px; box-shadow:0 0 8px #cc0000; transition:width 0.3s;
+  }
+
+  /* ゲームエリア */
+  #game { position:fixed; inset:0; z-index:10; }
+
+  /* ショットガン */
+  #gun-wrap {
+    position:fixed; bottom:0; left:50%;
+    z-index:80; pointer-events:none;
+    /* グリップ下端を原点にする。銃全体の高さ140px、横幅40px */
+    transform: translateX(-50%);
+    width:40px; height:140px;
+    margin-bottom: 0;
+  }
+  #gun-svg {
+    width:40px; height:140px;
+    /* transform-originをグリップ下端（中央下）に設定 */
+    transform-origin: 50% 100%;
+    transition: transform 0.08s ease-out;
+    display:block;
+  }
+
+
+
+  /* 弾道 */
+  .bullet {
+    position:fixed; z-index:85; pointer-events:none;
+    width:3px; border-radius:2px;
+    background:linear-gradient(to bottom,#fff8,#ffcc00,#ff8800,transparent);
+    transform-origin:top center;
+    animation:bfly 0.13s ease-out forwards;
+  }
+  @keyframes bfly { 0%{opacity:1} 100%{opacity:0} }
+
+  /* ゾンビ */
+  .zombie {
+    position:absolute; display:flex; flex-direction:column; align-items:center;
+    cursor:crosshair; animation:zRise 0.3s ease-out; transform-origin:bottom center;
+  }
+  @keyframes zRise {
+    from { transform:translateY(40px) scale(0.5); opacity:0; }
+    to   { transform:translateY(0)    scale(1);   opacity:1; }
+  }
+  .zombie:active { transform:scale(0.88); }
+  .zbody { line-height:1; filter:drop-shadow(0 0 8px rgba(74,124,89,0.6)); transition:filter 0.12s; pointer-events:none; }
+  .zombie.normal .zbody { font-size:54px; }
+  .zombie.tough  .zbody { font-size:56px; }
+  .zombie.boss   .zbody { font-size:82px; filter:drop-shadow(0 0 18px rgba(255,50,50,0.95)); }
+
+  .zhp-bg { height:5px; background:#222; border-radius:3px; overflow:hidden; margin-top:3px; pointer-events:none; }
+  .zombie.normal .zhp-bg { width:50px; }
+  .zombie.tough  .zhp-bg { width:56px; }
+  .zombie.boss   .zhp-bg { width:86px; }
+  .zhp-bar { height:100%; border-radius:3px; transition:width 0.1s; }
+  .zombie.normal .zhp-bar { background:#cc2222; box-shadow:0 0 4px #aa0000; }
+  .zombie.tough  .zhp-bar { background:#ff6600; box-shadow:0 0 6px #cc4400; }
+  .zombie.boss   .zhp-bar { background:linear-gradient(to right,#ff0000,#ff00cc); box-shadow:0 0 10px #ff0088; }
+
+  .zname {
+    font-family:'Creepster',cursive; font-size:11px; letter-spacing:1px;
+    color:#ff4444; pointer-events:none; margin-top:2px;
+  }
+
+  .zombie.dying { animation:zDie 0.4s ease-out forwards; }
+  @keyframes zDie {
+    0%  { transform:scale(1); opacity:1; }
+    30% { transform:scale(1.3) rotate(15deg); }
+    100%{ transform:scale(0)  rotate(45deg) translateY(20px); opacity:0; }
+  }
+
+  /* ダメージ数字 */
+  .dnum {
+    position:fixed; font-family:'Creepster',cursive; font-size:30px;
+    color:#ff3333; text-shadow:0 0 8px #aa0000,1px 1px 0 #000;
+    pointer-events:none; z-index:200; animation:floatUp 0.8s ease-out forwards;
+  }
+  .dnum.boss { font-size:40px; color:#ff9900; text-shadow:0 0 12px #cc6600,1px 1px 0 #000; }
+  @keyframes floatUp {
+    0%  { transform:translateY(0) scale(1);    opacity:1; }
+    100%{ transform:translateY(-65px) scale(0.5); opacity:0; }
+  }
+
+  /* 血しぶき */
+  .splat { position:fixed; pointer-events:none; z-index:50; animation:splFade 0.55s ease-out forwards; }
+  @keyframes splFade {
+    0%  { transform:scale(0);   opacity:1; }
+    50% { transform:scale(1);   opacity:0.85; }
+    100%{ transform:scale(1.3); opacity:0; }
+  }
+
+  /* 被弾フラッシュ */
+  #hit-flash { position:fixed; inset:0; z-index:400; background:rgba(200,0,0,0.35); pointer-events:none; opacity:0; }
+  #hit-flash.show { animation:hflash 0.4s ease-out forwards; }
+  @keyframes hflash { 0%{opacity:1} 100%{opacity:0} }
+
+  /* タイマーバー */
+  #tbar-wrap { position:fixed; bottom:0; left:0; right:0; height:5px; background:#111; z-index:200; }
+  #tbar { height:100%; background:linear-gradient(to right,var(--blood),var(--blood-bright)); box-shadow:0 0 8px var(--blood); transition:width 0.1s linear; }
+
+  /* 逃走 */
+  #escaped {
+    position:fixed; top:44%; left:50%; transform:translate(-50%,-50%);
+    font-family:'Creepster',cursive; font-size:38px; color:#ff4444;
+    text-shadow:0 0 20px red; pointer-events:none; opacity:0; z-index:300; white-space:nowrap;
+  }
+  #escaped.show { animation:escFlash 0.65s ease-out forwards; }
+  @keyframes escFlash {
+    0%  { opacity:1; transform:translate(-50%,-50%) scale(1.5); }
+    100%{ opacity:0; transform:translate(-50%,-60%) scale(0.9); }
+  }
+
+  /* 墓石 */
+  .gdeco { position:fixed; bottom:112px; font-size:28px; opacity:0.1; z-index:5; pointer-events:none; }
+
+  /* オーバーレイ */
+  .overlay {
+    position:fixed; inset:0; z-index:500;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    background:rgba(0,0,0,0.88); backdrop-filter:blur(5px);
+  }
+  .overlay h1 {
+    font-family:'Creepster',cursive; font-size:clamp(60px,12vw,96px);
+    color:var(--blood-bright); text-shadow:0 0 30px var(--blood),0 0 60px var(--blood);
+    letter-spacing:8px; animation:pulse 2s ease-in-out infinite; margin-bottom:8px;
+  }
+  .overlay h2 {
+    font-family:'Creepster',cursive; font-size:clamp(44px,9vw,76px);
+    color:var(--blood-bright); text-shadow:0 0 30px var(--blood);
+    letter-spacing:6px; margin-bottom:14px;
+  }
+  @keyframes pulse {
+    0%,100%{ text-shadow:0 0 30px var(--blood),0 0 60px var(--blood); }
+    50%    { text-shadow:0 0 60px var(--blood-bright),0 0 100px var(--blood-bright); }
+  }
+  .overlay p { font-size:16px; color:#666; letter-spacing:3px; margin-bottom:40px; }
+  .gbtn {
+    font-family:'Creepster',cursive; font-size:26px; letter-spacing:4px;
+    color:#000; background:var(--blood-bright); border:none; padding:14px 44px;
+    cursor:pointer; box-shadow:0 0 20px var(--blood);
+    clip-path:polygon(8px 0%,100% 0%,calc(100% - 8px) 100%,0% 100%);
+    transition:all 0.2s; margin-top:8px;
+  }
+  .gbtn:hover,.gbtn:active { background:#ff1111; box-shadow:0 0 40px var(--blood-bright); transform:scale(1.05); }
+  #final-score { font-family:'Creepster',cursive; font-size:54px; color:#ff6600; text-shadow:0 0 20px #cc4400; margin-bottom:6px; }
+  .sub { font-size:13px; color:#555; letter-spacing:3px; margin-bottom:36px; }
+</style>
+</head>
+<body>
+
+<div id="bg"></div>
+<div id="fog"></div>
+<div id="hit-flash"></div>
+
+<div class="gdeco" style="left:4%">🪦</div>
+<div class="gdeco" style="left:16%">🪦</div>
+<div class="gdeco" style="left:33%">🪦</div>
+<div class="gdeco" style="right:28%">🪦</div>
+<div class="gdeco" style="right:10%">🪦</div>
+
+<!-- UI -->
+<div id="ui">
+  <div><div class="ui-label">KILLS</div><div id="score">0</div></div>
+  <div id="combo"></div>
+  <div style="text-align:right"><div class="ui-label">TIME</div><div id="timer-num">30</div></div>
+</div>
+
+<!-- プレイヤーHP -->
+<div id="player-hp-wrap">
+  <div id="hp-label">❤️ HP</div>
+  <div id="hp-bg"><div id="hp-bar"></div></div>
+</div>
+
+<!-- タイマーバー -->
+<div id="tbar-wrap"><div id="tbar" style="width:100%"></div></div>
+
+<!-- ゲームエリア -->
+<div id="game"></div>
+
+<!-- マズルフラッシュ -->
+<div id="muzzle"></div>
+
+<!-- 逃走警告 -->
+<div id="escaped">💀 ESCAPED!</div>
+
+<!-- ショットガン: グリップ下端が画面下中央、銃口が上向き -->
+<div id="gun-wrap">
+  <svg id="gun-svg" viewBox="0 0 40 140" xmlns="http://www.w3.org/2000/svg">
+    <!-- 銃口（上端 y=0付近） -->
+    <rect x="15" y="2"  width="10" height="16" rx="2" fill="#0d0d0d"/>
+    <rect x="17" y="4"  width="6"  height="12" rx="1" fill="#080808"/>
+    <!-- バレル -->
+    <rect x="14" y="16" width="12" height="50" rx="2" fill="#1c1c1c"/>
+    <rect x="16" y="18" width="8"  height="46" rx="1" fill="#252525"/>
+    <line x1="16" y1="26" x2="24" y2="26" stroke="#111" stroke-width="1"/>
+    <line x1="16" y1="36" x2="24" y2="36" stroke="#111" stroke-width="1"/>
+    <line x1="16" y1="46" x2="24" y2="46" stroke="#111" stroke-width="1"/>
+    <!-- ポンプ -->
+    <rect x="12" y="52" width="16" height="20" rx="3" fill="#4a3520"/>
+    <rect x="14" y="54" width="12" height="16" rx="2" fill="#5a4530"/>
+    <line x1="14" y1="58" x2="26" y2="58" stroke="#6a5540" stroke-width="0.8"/>
+    <line x1="14" y1="63" x2="26" y2="63" stroke="#6a5540" stroke-width="0.8"/>
+    <line x1="14" y1="68" x2="26" y2="68" stroke="#6a5540" stroke-width="0.8"/>
+    <!-- レシーバー -->
+    <rect x="11" y="70" width="18" height="28" rx="4" fill="#282828"/>
+    <rect x="13" y="72" width="14" height="24" rx="3" fill="#323232"/>
+    <!-- エジェクションポート -->
+    <rect x="23" y="76" width="8"  height="10" rx="1" fill="#1a1a1a"/>
+    <!-- トリガーガード -->
+    <path d="M14 96 Q22 108 26 96" stroke="#555" stroke-width="2.5" fill="none"/>
+    <circle cx="21" cy="102" r="2" fill="#777"/>
+    <!-- グリップ（下端 y=140付近） -->
+    <path d="M15 96 L12 136 Q20 140 28 136 L25 96 Z" fill="#241608"/>
+    <path d="M17 98 L14 134 Q20 138 26 134 L23 98 Z" fill="#342010"/>
+    <line x1="15" y1="104" x2="25" y2="104" stroke="#4a3020" stroke-width="0.8"/>
+    <line x1="14" y1="112" x2="26" y2="112" stroke="#4a3020" stroke-width="0.8"/>
+    <line x1="14" y1="120" x2="26" y2="120" stroke="#4a3020" stroke-width="0.8"/>
+    <line x1="14" y1="128" x2="26" y2="128" stroke="#4a3020" stroke-width="0.8"/>
+    <!-- フロントサイト -->
+    <rect x="18.5" y="2" width="3" height="5" rx="1" fill="#aaa"/>
+  </svg>
+</div>
+
+<!-- マズルフラッシュ -->
+<div id="muzzle" style="position:fixed;z-index:90;pointer-events:none;width:50px;height:50px;border-radius:50%;background:radial-gradient(circle,#fff 0%,#ffcc00 35%,#ff6600 65%,transparent 100%);transform:translate(-50%,-50%);opacity:0;"></div>
+
+<!-- スタート -->
+<div class="overlay" id="start-screen">
+  <h1>DEAD TAP</h1>
+  <p>TAP ZOMBIES · DON'T LET THEM REACH YOU</p>
+  <button class="gbtn" onclick="startGame()">▶ START</button>
+</div>
+
+<!-- ゲームオーバー -->
+<div class="overlay" id="go-screen" style="display:none">
+  <h2>YOU DIED</h2>
+  <div id="final-score">0</div>
+  <div class="sub">ZOMBIES KILLED</div>
+  <button class="gbtn" onclick="startGame()">↻ RETRY</button>
+</div>
+
+<script>
+// ========== Web Audio ==========
+let ctx = null;
+
+function initAudio() {
+  if (ctx) return;
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+}
+
+// BGM
+let bgmRunning = false, bgmNodes = [];
+
+function startBGM() {
+  if (!ctx) return;
+  stopBGM(); bgmRunning = true;
+
+  // ドローン
+  [[55,0.04,'sawtooth'],[82,0.025,'sine'],[110,0.015,'sine']].forEach(([f,g,t])=>{
+    const o=ctx.createOscillator(), gn=ctx.createGain();
+    o.type=t; o.frequency.value=f; gn.gain.value=g;
+    o.connect(gn); gn.connect(ctx.destination); o.start();
+    bgmNodes.push(o,gn);
+  });
+
+  loopBeat();
+}
+
+function loopBeat() {
+  if (!bgmRunning || !ctx) return;
+  const now = ctx.currentTime;
+  const bpm = 128, s = 60/bpm;
+
+  // キック x4
+  for(let i=0;i<4;i++){
+    const t=now+i*s;
+    const o=ctx.createOscillator(), g=ctx.createGain();
+    o.type='sine';
+    o.frequency.setValueAtTime(110,t);
+    o.frequency.exponentialRampToValueAtTime(28,t+0.18);
+    g.gain.setValueAtTime(0.5,t);
+    g.gain.exponentialRampToValueAtTime(0.001,t+0.22);
+    o.connect(g); g.connect(ctx.destination);
+    o.start(t); o.stop(t+0.25);
+  }
+
+  // ハイハット x8
+  for(let i=0;i<8;i++){
+    const t=now+i*(s/2);
+    const buf=ctx.createBuffer(1,ctx.sampleRate*0.05,ctx.sampleRate);
+    const d=buf.getChannelData(0);
+    for(let j=0;j<d.length;j++) d[j]=Math.random()*2-1;
+    const src=ctx.createBufferSource();
+    src.buffer=buf;
+    const hf=ctx.createBiquadFilter(); hf.type='highpass'; hf.frequency.value=7000;
+    const hg=ctx.createGain();
+    hg.gain.setValueAtTime(0.07,t);
+    hg.gain.exponentialRampToValueAtTime(0.001,t+0.05);
+    src.connect(hf); hf.connect(hg); hg.connect(ctx.destination);
+    src.start(t); src.stop(t+0.06);
+  }
+
+  // スネア x2 (2・4拍)
+  [1,3].forEach(beat=>{
+    const t=now+beat*s;
+    const buf=ctx.createBuffer(1,ctx.sampleRate*0.15,ctx.sampleRate);
+    const d=buf.getChannelData(0);
+    for(let j=0;j<d.length;j++) d[j]=Math.random()*2-1;
+    const src=ctx.createBufferSource(); src.buffer=buf;
+    const bf=ctx.createBiquadFilter(); bf.type='bandpass'; bf.frequency.value=2000;
+    const sg=ctx.createGain();
+    sg.gain.setValueAtTime(0.18,t);
+    sg.gain.exponentialRampToValueAtTime(0.001,t+0.14);
+    src.connect(bf); bf.connect(sg); sg.connect(ctx.destination);
+    src.start(t); src.stop(t+0.15);
+  });
+
+  setTimeout(()=>{ if(bgmRunning) loopBeat(); }, s*4*1000 - 30);
+}
+
+function stopBGM() {
+  bgmRunning = false;
+  bgmNodes.forEach(n=>{ try{n.stop&&n.stop();n.disconnect&&n.disconnect();}catch(e){} });
+  bgmNodes = [];
+}
+
+// 効果音
+function sfxShot() {
+  if(!ctx) return;
+  const t=ctx.currentTime;
+  // ノイズ爆発
+  const buf=ctx.createBuffer(1,ctx.sampleRate*0.32,ctx.sampleRate);
+  const d=buf.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
+  const src=ctx.createBufferSource(); src.buffer=buf;
+  const lp=ctx.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=1400;
+  const g=ctx.createGain();
+  g.gain.setValueAtTime(0.85,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.3);
+  src.connect(lp); lp.connect(g); g.connect(ctx.destination);
+  src.start(t); src.stop(t+0.33);
+  // ドスン
+  const o=ctx.createOscillator(), og=ctx.createGain();
+  o.type='sine'; o.frequency.setValueAtTime(90,t); o.frequency.exponentialRampToValueAtTime(22,t+0.22);
+  og.gain.setValueAtTime(0.75,t); og.gain.exponentialRampToValueAtTime(0.001,t+0.28);
+  o.connect(og); og.connect(ctx.destination); o.start(t); o.stop(t+0.3);
+}
+
+function sfxHit() {
+  if(!ctx) return;
+  const t=ctx.currentTime;
+  const o=ctx.createOscillator(), g=ctx.createGain();
+  o.type='square'; o.frequency.value=160;
+  g.gain.setValueAtTime(0.3,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.15);
+  o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t+0.16);
+}
+
+function sfxBossDie() {
+  if(!ctx) return;
+  const t=ctx.currentTime;
+  [90,65,40].forEach((f,i)=>{
+    const o=ctx.createOscillator(), g=ctx.createGain();
+    o.type='sawtooth'; o.frequency.value=f;
+    g.gain.setValueAtTime(0.5,t+i*0.1); g.gain.exponentialRampToValueAtTime(0.001,t+i*0.1+0.28);
+    o.connect(g); g.connect(ctx.destination); o.start(t+i*0.1); o.stop(t+i*0.1+0.3);
+  });
+}
+
+// ========== ゲーム ==========
+const DURATION = 30, PLAYER_MAX_HP = 5, BOSS_AT = 15;
+
+let score=0, combo=0, comboTmr=null;
+let timeLeft=DURATION, running=false;
+let spawnTmr=null, cdTmr=null;
+let playerHp=PLAYER_MAX_HP, bossOut=false;
+
+const $game    = document.getElementById('game');
+const $score   = document.getElementById('score');
+const $timer   = document.getElementById('timer-num');
+const $tbar    = document.getElementById('tbar');
+const $combo   = document.getElementById('combo');
+const $escaped = document.getElementById('escaped');
+const $flash   = document.getElementById('hit-flash');
+const $hpbar   = document.getElementById('hp-bar');
+const $gunSvg  = document.getElementById('gun-svg');
+const $muzzle  = document.getElementById('muzzle');
+
+// ショットガンの銃口ワールド座標を返す
+// gun-wrapは画面下中央、SVGはviewBox 0 0 40 140、銃口はy=2付近
+// transform-originがグリップ下端(50% 100%)なので
+// 未回転時の銃口位置 = (innerWidth/2, innerHeight - 140 + 2) = (cx, cy-138)
+// 回転後 = pivot + rotate(angle) * (0, -138)
+let gunAngle = 0;
+
+function aimGun(tx, ty) {
+  // pivotは画面下中央
+  const px = window.innerWidth / 2;
+  const py = window.innerHeight;
+  const dx = tx - px;
+  const dy = ty - py;
+  // 真上=0deg、右=正、左=負
+  const deg = Math.atan2(dx, -dy) * 180 / Math.PI;
+  // 左右それぞれ75度で制限
+  gunAngle = Math.max(-75, Math.min(75, deg));
+  $gunSvg.style.transform = `rotate(${gunAngle}deg)`;
+}
+
+function getMuzzlePos() {
+  const px = window.innerWidth / 2;
+  const py = window.innerHeight;
+  const rad = gunAngle * Math.PI / 180;
+  const len = 138; // pivot(グリップ下端)から銃口までの距離
+  return {
+    x: px + Math.sin(rad) * (-len),
+    y: py + Math.cos(rad) * (-len)
+  };
+}
+
+function showMuzzleFlash() {
+  const mp = getMuzzlePos();
+  $muzzle.style.left = mp.x + 'px';
+  $muzzle.style.top  = mp.y + 'px';
+  $muzzle.style.opacity = '1';
+  $muzzle.style.transform = 'translate(-50%,-50%) scale(1)';
+  setTimeout(() => { $muzzle.style.opacity = '0'; }, 80);
+}
+
+function startGame() {
+  initAudio();
+  document.getElementById('start-screen').style.display = 'none';
+  document.getElementById('go-screen').style.display = 'none';
+  $game.innerHTML = '';
+  score=0; combo=0; timeLeft=DURATION; playerHp=PLAYER_MAX_HP; bossOut=false;
+  setScore(0); setHp();
+  $timer.textContent = DURATION; $timer.classList.remove('danger');
+  $tbar.style.width = '100%';
+  $combo.classList.remove('show');
+  running = true;
+  startBGM();
+  doSpawn();
+  doCountdown();
+}
+
+function doSpawn() {
+  if (!running) return;
+  spawnZombie();
+  const el = DURATION - timeLeft;
+  const iv = Math.max(480, 1200 - el*26);
+  spawnTmr = setTimeout(doSpawn, iv);
+}
+
+function doCountdown() {
+  cdTmr = setInterval(()=>{
+    timeLeft--;
+    $timer.textContent = timeLeft;
+    $tbar.style.width = (timeLeft/DURATION*100)+'%';
+    if (timeLeft <= 5) $timer.classList.add('danger');
+    if ((DURATION - timeLeft) >= BOSS_AT && !bossOut) { bossOut=true; spawnBoss(); }
+    if (timeLeft <= 0) endGame();
+  }, 1000);
+}
+
+function endGame() {
+  running = false; stopBGM();
+  clearTimeout(spawnTmr); clearInterval(cdTmr);
+  document.querySelectorAll('.zombie').forEach(z=>z.remove());
+  document.getElementById('final-score').textContent = score;
+  document.getElementById('go-screen').style.display = 'flex';
+}
+
+// ===== ゾンビ生成 =====
+const EMOJIS = ['🧟','🧟‍♂️','🧟‍♀️'];
+
+function spawnZombie(tough=false) {
+  if (!running) return;
+  const isTough = tough || Math.random()<0.25;
+  const kind = isTough ? 'tough' : 'normal';
+  const hp = isTough ? 3 : 1;
+  const emoji = EMOJIS[Math.floor(Math.random()*EMOJIS.length)];
+
+  const el = document.createElement('div');
+  el.className = `zombie ${kind}`;
+  el.innerHTML = `<div class="zbody">${emoji}</div><div class="zhp-bg"><div class="zhp-bar" style="width:100%"></div></div>`;
+
+  const sl=30, sr=window.innerWidth-80, st=100, sb=window.innerHeight-180;
+  el.style.left = (sl+Math.random()*(sr-sl))+'px';
+  el.style.top  = (st+Math.random()*(sb-st))+'px';
+
+  const data = { el, hp, maxHp:hp, kind };
+  const esc = isTough ? 5200 : 3400+Math.random()*1600;
+
+  data.escTmr = setTimeout(()=>{
+    if (!running||!el.parentNode) return;
+    el.classList.add('dying');
+    showEscaped(); playerDmg(1);
+    setTimeout(()=>el.remove(),400);
+  }, esc);
+
+  el.addEventListener('pointerdown', e=>{ e.preventDefault(); tap(data,e); });
+  $game.appendChild(el);
+}
+
+function spawnBoss() {
+  if (!running) return;
+  const hp=8;
+  const el=document.createElement('div');
+  el.className='zombie boss';
+  el.innerHTML=`<div class="zbody">🧟</div><div class="zhp-bg"><div class="zhp-bar" style="width:100%"></div></div><div class="zname">⚠ BOSS ⚠</div>`;
+  el.style.left=(window.innerWidth/2-50)+'px';
+  el.style.top =(window.innerHeight/2-130)+'px';
+
+  const data={el,hp,maxHp:hp,kind:'boss'};
+  data.escTmr=setTimeout(()=>{
+    if(!running||!el.parentNode) return;
+    el.classList.add('dying'); showEscaped(); playerDmg(3);
+    setTimeout(()=>el.remove(),400); bossOut=false;
+  },8000);
+
+  el.addEventListener('pointerdown',e=>{ e.preventDefault(); tap(data,e); });
+  $game.appendChild(el);
+}
+
+// ===== タップ =====
+function tap(data, e) {
+  if (!running) return;
+  data.hp--;
+
+  fire(e.clientX, e.clientY);
+  splat(e.clientX, e.clientY);
+
+  const d=document.createElement('div');
+  d.className='dnum'+(data.kind==='boss'?' boss':'');
+  d.textContent=data.kind==='boss'?'-BOOM':'-1';
+  d.style.left=(e.clientX-20)+'px'; d.style.top=(e.clientY-24)+'px';
+  document.body.appendChild(d); setTimeout(()=>d.remove(),820);
+
+  if (data.hp<=0) {
+    clearTimeout(data.escTmr);
+    data.el.classList.add('dying');
+    score++; combo++;
+    setScore(score); showCombo(combo);
+    if(data.kind==='boss'){ sfxBossDie(); bossOut=false; }
+    setTimeout(()=>{ if(data.el.parentNode) data.el.remove(); },400);
+  } else {
+    const bar=data.el.querySelector('.zhp-bar');
+    if(bar) bar.style.width=(data.hp/data.maxHp*100)+'%';
+    const body=data.el.querySelector('.zbody');
+    if(body){ body.style.filter='drop-shadow(0 0 18px #ff1100) brightness(1.6)';
+      setTimeout(()=>{ if(body) body.style.filter=data.kind==='boss'?'drop-shadow(0 0 18px rgba(255,50,50,0.95))':'drop-shadow(0 0 8px rgba(74,124,89,0.6))'; },150); }
+  }
+}
+
+// ===== 発射エフェクト =====
+function fire(tx, ty) {
+  sfxShot();
+  aimGun(tx, ty);
+  showMuzzleFlash();
+
+  const mp = getMuzzlePos();
+  const dx = tx - mp.x, dy = ty - mp.y;
+  const dist = Math.sqrt(dx*dx + dy*dy);
+  const angle = Math.atan2(dy, dx) * 180 / Math.PI;
+
+  const bt = document.createElement('div');
+  bt.className = 'bullet';
+  bt.style.height = dist + 'px';
+  bt.style.left = mp.x + 'px';
+  bt.style.top  = mp.y + 'px';
+  bt.style.transform = `rotate(${angle + 90}deg)`;
+  document.body.appendChild(bt);
+  setTimeout(() => bt.remove(), 150);
+}
+
+// ===== プレイヤーダメージ =====
+function playerDmg(n) {
+  playerHp=Math.max(0,playerHp-n); setHp(); sfxHit();
+  $flash.classList.remove('show'); void $flash.offsetWidth; $flash.classList.add('show');
+  if(playerHp<=0) endGame();
+}
+function setHp(){ $hpbar.style.width=(playerHp/PLAYER_MAX_HP*100)+'%'; }
+
+// ===== UI =====
+function setScore(v){ $score.textContent=v; $score.classList.add('bump'); setTimeout(()=>$score.classList.remove('bump'),110); }
+
+function showCombo(n) {
+  clearTimeout(comboTmr);
+  if(n>=2){ $combo.textContent=`${n}× COMBO!`; $combo.classList.add('show');
+    comboTmr=setTimeout(()=>{ $combo.classList.remove('show'); combo=0; },1200);
+  } else { comboTmr=setTimeout(()=>combo=0,1200); }
+}
+
+function showEscaped(){
+  $escaped.classList.remove('show'); void $escaped.offsetWidth; $escaped.classList.add('show');
+}
+
+// ===== 血しぶき =====
+function splat(x,y){
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('width','70'); svg.setAttribute('height','70');
+  svg.style.left=(x-35)+'px'; svg.style.top=(y-35)+'px';
+  svg.classList.add('splat');
+  const n=7+Math.floor(Math.random()*6);
+  for(let i=0;i<n;i++){
+    const c=document.createElementNS('http://www.w3.org/2000/svg','circle');
+    const a=(Math.PI*2*i/n)+Math.random()*0.6, r=10+Math.random()*16;
+    c.setAttribute('cx',35+Math.cos(a)*r); c.setAttribute('cy',35+Math.sin(a)*r);
+    c.setAttribute('r',2.5+Math.random()*5.5);
+    c.setAttribute('fill',`hsl(${Math.random()*12},100%,${18+Math.random()*18}%)`);
+    svg.appendChild(c);
+  }
+  document.body.appendChild(svg); setTimeout(()=>svg.remove(),600);
+}
+
+// ===== 背景ミス =====
+$game.addEventListener('pointerdown',e=>{ if(e.target===$game){ combo=0; $combo.classList.remove('show'); } });
+</script>
+</body>
+</html>
